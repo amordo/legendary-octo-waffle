@@ -42,29 +42,23 @@ MemoryPage *scalanative_zone_claim(Zone *zone, size_t size) {
 
 void *scalanative_zone_alloc(void *_zone, void *info, size_t size) {
     Zone *zone = (Zone *)_zone;
-    MemoryPage *page =
-        (size <= MEMORYPOOL_PAGE_SIZE) ? zone->page : zone->largePage;
-    page = (page == NULL) ? scalanative_zone_claim(zone, size) : page;
-    size_t paddedOffset = Util_pad(page->offset, 8);
-    size_t resOffset = 0;
-    if (paddedOffset + size <= page->size) {
-        resOffset = paddedOffset;
-    } else {
+    size_t paddedSize = Util_pad(size, 8);
+    bool isSmall = size <= MEMORYPOOL_PAGE_SIZE;
+    MemoryPage *page = isSmall ? zone->page : zone->largePage;
+    if (page == NULL || page->offset + paddedSize > page->size) {
         MemoryPage *newPage = scalanative_zone_claim(zone, size);
         newPage->next = page;
         page = newPage;
-        resOffset = 0;
+        if (isSmall) {
+            zone->page = page;
+        } else {
+            zone->largePage = page;
+        }
     }
-    page->offset = resOffset + size;
-    void *current = (void *)(page->start + resOffset);
-    memset(current, 0, size);
-    void **alloc = (void **)current;
+    // Claimed pages are already zeroed, see MemoryPool_reclaim.
+    void **alloc = (void **)((char *)page->start + page->offset);
+    page->offset += paddedSize;
     *alloc = info;
-    if (size <= MEMORYPOOL_PAGE_SIZE) {
-        zone->page = page;
-    } else {
-        zone->largePage = page;
-    }
     return (void *)alloc;
 }
 #endif

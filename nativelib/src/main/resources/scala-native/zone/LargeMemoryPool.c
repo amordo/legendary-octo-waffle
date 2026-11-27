@@ -2,6 +2,7 @@
     defined(__SCALANATIVE_MEMORY_SAFEZONE)
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "LargeMemoryPool.h"
 #include "shared/ScalaNativeGC.h"
 #include "shared/MemoryMap.h"
@@ -16,6 +17,7 @@ LargeMemoryPool *LargeMemoryPool_open() {
 void LargeMemoryPool_alloc_page(LargeMemoryPool *largePool, size_t size) {
     MemoryPage *page = malloc(sizeof(MemoryPage));
     page->start = memoryMapOrExitOnError(size);
+    scalanative_GC_add_roots(page->start, page->start + size);
     page->offset = 0;
     page->size = size;
     page->next = largePool->page;
@@ -54,16 +56,14 @@ MemoryPage *LargeMemoryPool_claim(LargeMemoryPool *largePool, size_t size) {
     largePool->page = result->next;
     result->next = NULL;
     result->offset = 0;
-    // Notify the GC that the page is in use.
-    scalanative_GC_add_roots(result->start, result->start + result->size);
     return result;
 }
 
 void LargeMemoryPool_reclaim(LargeMemoryPool *largePool, MemoryPage *head) {
-    // Notify the GC that the pages are no longer in use.
     MemoryPage *page = head, *tail = NULL;
     while (page != NULL) {
-        scalanative_GC_remove_roots(page->start, page->start + page->size);
+        memset(page->start, 0, page->offset);
+        page->offset = 0;
         tail = page;
         page = page->next;
     }
@@ -80,6 +80,8 @@ void LargeMemoryPool_close(LargeMemoryPool *largePool) {
     while (page != NULL) {
         prePage = page;
         page = page->next;
+        scalanative_GC_remove_roots(prePage->start,
+                                    prePage->start + prePage->size);
         memoryUnmapOrExitOnError(prePage->start, prePage->size);
         free(prePage);
     }

@@ -20,6 +20,8 @@ void MemoryPool_alloc_chunk(MemoryPool *pool) {
     chunk->size = pool->chunkPageCount * MEMORYPOOL_PAGE_SIZE;
     chunk->offset = 0;
     chunk->start = memoryMapOrExitOnError(chunk->size);
+    // Free pages are kept zeroed, so scanning the whole chunk retains nothing.
+    scalanative_GC_add_roots(chunk->start, chunk->start + chunk->size);
     chunk->next = pool->chunk;
     pool->chunk = chunk;
     if (pool->chunkPageCount < MEMORYPOOL_MAX_CHUNK_COUNT) {
@@ -48,16 +50,14 @@ MemoryPage *MemoryPool_claim(MemoryPool *pool) {
     pool->page = result->next;
     result->next = NULL;
     result->offset = 0;
-    // Notify the GC that the page is in use.
-    scalanative_GC_add_roots(result->start, result->start + result->size);
     return result;
 }
 
 void MemoryPool_reclaim(MemoryPool *pool, MemoryPage *head) {
-    // Notify the GC that the pages are no longer in use.
     MemoryPage *page = head, *tail = NULL;
     while (page != NULL) {
-        scalanative_GC_remove_roots(page->start, page->start + page->size);
+        memset(page->start, 0, page->offset);
+        page->offset = 0;
         tail = page;
         page = page->next;
     }
@@ -74,6 +74,8 @@ void MemoryPool_close(MemoryPool *pool) {
     while (chunk != NULL) {
         preChunk = chunk;
         chunk = chunk->next;
+        scalanative_GC_remove_roots(preChunk->start,
+                                    preChunk->start + preChunk->size);
         memoryUnmapOrExitOnError(preChunk->start, preChunk->size);
         free(preChunk);
     }
