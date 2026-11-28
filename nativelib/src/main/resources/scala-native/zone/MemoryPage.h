@@ -3,6 +3,7 @@
 
 #include <stdlib.h>
 
+// Layout is read directly by SafeZone.allocImpl, keep in sync.
 typedef struct _MemoryPage {
     void *start;
     size_t offset;

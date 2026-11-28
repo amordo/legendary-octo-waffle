@@ -44,8 +44,26 @@ trait SafeZone {
    */
   @noinline
   private[scalanative] def allocImpl(cls: RawPtr, size: RawSize): RawPtr = {
+    import Intrinsics._
     checkOpen()
-    SafeZoneAllocator.Impl.alloc(handle, cls, size)
+    val zone = handle
+    val wordSize = castRawSizeToInt(sizeOf[RawPtr])
+    // Mirrors `Zone` (zone/Zone.h) and `MemoryPage` (zone/MemoryPage.h).
+    val page = loadRawPtr(elemRawPtr(zone, 2 * wordSize))
+    if (castRawPtrToLong(page) != 0L) {
+      val offsetPtr = elemRawPtr(page, wordSize)
+      val offset = castRawSizeToLongUnsigned(loadRawSize(offsetPtr))
+      val padded = (castRawSizeToLongUnsigned(size) + 7L) & ~7L
+      val pageSize =
+        castRawSizeToLongUnsigned(loadRawSize(elemRawPtr(page, 2 * wordSize)))
+      if (offset + padded <= pageSize) {
+        storeRawSize(offsetPtr, castLongToRawSize(offset + padded))
+        // Free pages are zeroed, only the header has to be written.
+        val obj = elemRawPtr(loadRawPtr(page), castLongToRawSize(offset))
+        storeRawPtr(obj, cls)
+        obj
+      } else SafeZoneAllocator.Impl.alloc(zone, cls, size)
+    } else SafeZoneAllocator.Impl.alloc(zone, cls, size)
   }
 }
 

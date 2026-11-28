@@ -5,6 +5,7 @@
 #include "MemoryPool.h"
 #include "LargeMemoryPool.h"
 
+// Layout is read directly by SafeZone.allocImpl, keep in sync.
 typedef struct _Zone {
     MemoryPool *pool;
     LargeMemoryPool *largePool;
