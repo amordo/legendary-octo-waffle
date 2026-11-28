@@ -44,26 +44,8 @@ trait SafeZone {
    */
   @noinline
   private[scalanative] def allocImpl(cls: RawPtr, size: RawSize): RawPtr = {
-    import Intrinsics._
     checkOpen()
-    val zone = handle
-    val wordSize = castRawSizeToInt(sizeOf[RawPtr])
-    // Mirrors `Zone` (zone/Zone.h) and `MemoryPage` (zone/MemoryPage.h).
-    val page = loadRawPtr(elemRawPtr(zone, 2 * wordSize))
-    if (castRawPtrToLong(page) != 0L) {
-      val offsetPtr = elemRawPtr(page, wordSize)
-      val offset = castRawSizeToLongUnsigned(loadRawSize(offsetPtr))
-      val padded = (castRawSizeToLongUnsigned(size) + 7L) & ~7L
-      val pageSize =
-        castRawSizeToLongUnsigned(loadRawSize(elemRawPtr(page, 2 * wordSize)))
-      if (offset + padded <= pageSize) {
-        storeRawSize(offsetPtr, castLongToRawSize(offset + padded))
-        // Free pages are zeroed, only the header has to be written.
-        val obj = elemRawPtr(loadRawPtr(page), castLongToRawSize(offset))
-        storeRawPtr(obj, cls)
-        obj
-      } else SafeZoneAllocator.Impl.alloc(zone, cls, size)
-    } else SafeZoneAllocator.Impl.alloc(zone, cls, size)
+    SafeZoneAllocator.Impl.alloc(handle, cls, size)
   }
 }
 
@@ -83,14 +65,45 @@ object SafeZone {
   /** Summon the implicit zone. */
   transparent inline def zone(using sz: SafeZone^): SafeZone^{sz} = sz
 
-  private class MemorySafeZone(private[scalanative] val handle: RawPtr)
+  private class MemorySafeZone(private var rawHandle: RawPtr)
       extends SafeZone {
-    private var flagIsOpen = true
-    override def isOpen: Boolean = flagIsOpen
+    import Intrinsics._
+
+    private[scalanative] def handle: RawPtr = rawHandle
+    override def isOpen: Boolean = castRawPtrToLong(rawHandle) != 0L
     override def close(): Unit = {
       checkOpen()
-      flagIsOpen = false
-      SafeZoneAllocator.Impl.close(handle)
+      val zone = rawHandle
+      rawHandle = castLongToRawPtr(0L)
+      SafeZoneAllocator.Impl.close(zone)
+    }
+
+    @noinline
+    override private[scalanative] def allocImpl(
+        cls: RawPtr,
+        size: RawSize
+    ): RawPtr = {
+      val zone = rawHandle
+      // A closed zone has a null handle, checkOpen() then throws.
+      if (castRawPtrToLong(zone) == 0L) checkOpen()
+      val wordSize = castRawSizeToInt(sizeOf[RawPtr])
+      // Mirrors `Zone` (zone/Zone.h) and `MemoryPage` (zone/MemoryPage.h).
+      val page = loadRawPtr(elemRawPtr(zone, 2 * wordSize))
+      if (castRawPtrToLong(page) != 0L) {
+        val offsetPtr = elemRawPtr(page, wordSize)
+        val offset = castRawSizeToLongUnsigned(loadRawSize(offsetPtr))
+        val padded = (castRawSizeToLongUnsigned(size) + 7L) & ~7L
+        val pageSize = castRawSizeToLongUnsigned(
+          loadRawSize(elemRawPtr(page, 2 * wordSize))
+        )
+        if (offset + padded <= pageSize) {
+          storeRawSize(offsetPtr, castLongToRawSize(offset + padded))
+          // Free pages are zeroed, only the header has to be written.
+          val obj = elemRawPtr(loadRawPtr(page), castLongToRawSize(offset))
+          storeRawPtr(obj, cls)
+          obj
+        } else SafeZoneAllocator.Impl.alloc(zone, cls, size)
+      } else SafeZoneAllocator.Impl.alloc(zone, cls, size)
     }
   }
 
