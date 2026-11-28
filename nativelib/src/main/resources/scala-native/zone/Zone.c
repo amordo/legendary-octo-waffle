@@ -7,9 +7,15 @@
 #include "Zone.h"
 #include "Util.h"
 #include "MemoryPool.h"
+#include "shared/ThreadUtil.h"
 
 MemoryPool *scalanative_zone_default_pool = NULL;
 LargeMemoryPool *scalanative_zone_default_largepool = NULL;
+
+// Bounds nesting depth served from cache; entries leak on thread exit.
+#define ZONE_CACHE_CAPACITY 8
+static SN_ThreadLocal Zone *zoneCache[ZONE_CACHE_CAPACITY];
+static SN_ThreadLocal int zoneCacheSize = 0;
 
 void *scalanative_zone_open() {
     if (scalanative_zone_default_pool == NULL) {
@@ -18,7 +24,8 @@ void *scalanative_zone_open() {
     if (scalanative_zone_default_largepool == NULL) {
         scalanative_zone_default_largepool = LargeMemoryPool_open();
     }
-    Zone *zone = malloc(sizeof(Zone));
+    Zone *zone =
+        (zoneCacheSize > 0) ? zoneCache[--zoneCacheSize] : malloc(sizeof(Zone));
     zone->pool = scalanative_zone_default_pool;
     zone->page = NULL;
     zone->largePool = scalanative_zone_default_largepool;
@@ -31,7 +38,11 @@ void scalanative_zone_close(void *_zone) {
     // Reclaim borrowed pages to the memory pool.
     MemoryPool_reclaim(zone->pool, zone->page);
     LargeMemoryPool_reclaim(zone->largePool, zone->largePage);
-    free(zone);
+    if (zoneCacheSize < ZONE_CACHE_CAPACITY) {
+        zoneCache[zoneCacheSize++] = zone;
+    } else {
+        free(zone);
+    }
 }
 
 MemoryPage *scalanative_zone_claim(Zone *zone, size_t size) {
