@@ -2,9 +2,11 @@
 #define LARGE_MEMORY_POOL_H
 
 #include "MemoryPage.h"
+#include "shared/ThreadUtil.h"
 
 typedef struct _LargeMemoryPool {
     MemoryPage *page;
+    mutex_t lock;
 } LargeMemoryPool;
 
 /**

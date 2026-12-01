@@ -12,6 +12,7 @@ MemoryPool *MemoryPool_open() {
     pool->chunkPageCount = MEMORYPOOL_MIN_CHUNK_COUNT;
     pool->chunk = NULL;
     pool->page = NULL;
+    mutex_init(&pool->lock);
     return pool;
 }
 
@@ -43,11 +44,13 @@ void MemoryPool_alloc_page(MemoryPool *pool) {
 }
 
 MemoryPage *MemoryPool_claim(MemoryPool *pool) {
+    mutex_lock(&pool->lock);
     if (pool->page == NULL) {
         MemoryPool_alloc_page(pool);
     }
     MemoryPage *result = pool->page;
     pool->page = result->next;
+    mutex_unlock(&pool->lock);
     result->next = NULL;
     result->offset = 0;
     return result;
@@ -63,8 +66,10 @@ void MemoryPool_reclaim(MemoryPool *pool, MemoryPage *head) {
     }
     // Append the reclaimed pages to the pool.
     if (tail != NULL) {
+        mutex_lock(&pool->lock);
         tail->next = pool->page;
         pool->page = head;
+        mutex_unlock(&pool->lock);
     }
 }
 

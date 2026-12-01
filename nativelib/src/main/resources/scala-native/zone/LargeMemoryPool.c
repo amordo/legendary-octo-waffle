@@ -11,6 +11,7 @@
 LargeMemoryPool *LargeMemoryPool_open() {
     LargeMemoryPool *largePool = malloc(sizeof(LargeMemoryPool));
     largePool->page = NULL;
+    mutex_init(&largePool->lock);
     return largePool;
 }
 
@@ -26,6 +27,7 @@ void LargeMemoryPool_alloc_page(LargeMemoryPool *largePool, size_t size) {
 
 MemoryPage *LargeMemoryPool_claim(LargeMemoryPool *largePool, size_t size) {
     MemoryPage *result = NULL;
+    mutex_lock(&largePool->lock);
     if (largePool->page == NULL) {
         LargeMemoryPool_alloc_page(largePool, size);
         result = largePool->page;
@@ -54,6 +56,7 @@ MemoryPage *LargeMemoryPool_claim(LargeMemoryPool *largePool, size_t size) {
         result = largePool->page;
     }
     largePool->page = result->next;
+    mutex_unlock(&largePool->lock);
     result->next = NULL;
     result->offset = 0;
     return result;
@@ -69,8 +72,10 @@ void LargeMemoryPool_reclaim(LargeMemoryPool *largePool, MemoryPage *head) {
     }
     // Append the reclaimed pages to the pool.
     if (tail != NULL) {
+        mutex_lock(&largePool->lock);
         tail->next = largePool->page;
         largePool->page = head;
+        mutex_unlock(&largePool->lock);
     }
 }
 

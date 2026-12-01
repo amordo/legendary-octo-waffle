@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include "MemoryPage.h"
 #include "../gc/shared/GCTypes.h"
+#include "shared/ThreadUtil.h"
 
 typedef struct _MemoryChunk {
     void *start;
@@ -16,6 +17,7 @@ typedef struct _MemoryPool {
     size_t chunkPageCount;
     MemoryChunk *chunk;
     MemoryPage *page;
+    mutex_t lock;
 } MemoryPool;
 
 #define MEMORYPOOL_PAGE_SIZE 8192
