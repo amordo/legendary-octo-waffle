@@ -4,6 +4,9 @@
 #include "MemoryPage.h"
 #include "shared/ThreadUtil.h"
 
+// Large pages are expensive, so threads retain fewer of them than small pages.
+#define LARGEMEMORYPOOL_CACHE_BATCH 4
+
 typedef struct _LargeMemoryPool {
     MemoryPage *page;
     mutex_t lock;

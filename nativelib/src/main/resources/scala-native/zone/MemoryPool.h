@@ -23,10 +23,14 @@ typedef struct _MemoryPool {
 #define MEMORYPOOL_PAGE_SIZE 8192
 #define MEMORYPOOL_MIN_CHUNK_COUNT 4
 #define MEMORYPOOL_MAX_CHUNK_COUNT 512
+// Pages moved between a thread cache and the shared pool at once.
+#define MEMORYPOOL_CACHE_BATCH 16
 
 /**
  * @brief Open an empry memory pool. A memory pool consists of a linked list
- * of chunks. Each chunk is divided into fixed-size pages.
+ * of chunks. Each chunk is divided into fixed-size pages. With multithreading
+ * enabled every thread claims and reclaims pages through its own cache, and
+ * the pool's lock is only taken to move a batch of pages.
  *
  * @return MemoryPool* The handle of the new memory pool.
  */
